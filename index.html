@@ -1,0 +1,1360 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TERMINAL SÉCURISÉ — ACCÈS RESTREINT</title>
+    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --green:     #00FF00;
+            --green-dim: #008800;
+            --green-low: #004400;
+            --green-glow: rgba(0,255,0,0.25);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background: #000;
+            color: var(--green);
+            font-family: 'Share Tech Mono', 'Courier New', monospace;
+            min-height: 100vh;
+            overflow: hidden;
+            position: relative;
+        }
+
+        /* ── Scanlines ── */
+        body::before {
+            content: '';
+            position: fixed; inset: 0;
+            background: repeating-linear-gradient(
+                to bottom,
+                transparent 0px, transparent 3px,
+                rgba(0,0,0,0.18) 3px, rgba(0,0,0,0.18) 4px
+            );
+            pointer-events: none;
+            z-index: 10000;
+        }
+
+        /* ── CRT vignette + flicker ── */
+        body::after {
+            content: '';
+            position: fixed; inset: 0;
+            background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.6) 100%);
+            pointer-events: none;
+            z-index: 9999;
+            animation: flicker 9s infinite;
+        }
+        @keyframes flicker {
+            0%,94%,100% { opacity:1; }
+            95%          { opacity:.85; }
+            96.5%        { opacity:1; }
+            97.5%        { opacity:.65; }
+            98.5%        { opacity:1; }
+        }
+
+        /* ── Screens ── */
+        .screen {
+            position: fixed; inset: 0;
+            display: none; flex-direction: column;
+            padding: 24px 32px;
+            overflow-y: auto;
+        }
+        .screen.active { display: flex; }
+
+        /* ── Boot ── */
+        #screen-boot { font-size: 13px; line-height: 1.9; }
+        #boot-text .ok   { color: var(--green); }
+        #boot-text .warn { color: #FFAA00; }
+        #boot-text .err  { color: #FF4444; }
+        #boot-text .head { color: var(--green-dim); }
+
+        /* ── Alert ── */
+        #screen-alert {
+            background: #0d0000;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+        }
+        #screen-alert, #screen-alert * { color: #FF0000; }
+
+        .alert-box {
+            border: 2px solid #FF0000;
+            padding: 44px 52px;
+            max-width: 640px;
+            width: 100%;
+            box-shadow: 0 0 40px rgba(255,0,0,0.3), inset 0 0 40px rgba(255,0,0,0.05);
+            animation: alertPulse 1.2s ease-in-out infinite;
+        }
+        @keyframes alertPulse {
+            0%,100% { box-shadow: 0 0 40px rgba(255,0,0,0.35); }
+            50%      { box-shadow: 0 0 10px rgba(255,0,0,0.15); }
+        }
+        .alert-icon  { font-size: 48px; margin-bottom: 16px; animation: blink .8s step-end infinite; }
+        .alert-title { font-size: 22px; letter-spacing: 6px; margin-bottom: 8px; text-shadow: 0 0 12px #FF0000; }
+        .alert-sub   { font-size: 14px; letter-spacing: 4px; margin-bottom: 28px; color: #AA0000; }
+        .alert-hr    { height: 1px; background: #FF0000; margin: 20px 0; opacity: .4; }
+        .alert-body  { font-size: 14px; line-height: 2.2; margin-bottom: 28px; color: #CC0000; }
+        .bd-label    { font-size: 11px; letter-spacing: 3px; color: #660000; margin-bottom: 10px; }
+
+        #backdoor-input {
+            background: #000;
+            border: 1px solid #FF0000;
+            color: #FF0000;
+            font-family: inherit;
+            font-size: 16px;
+            padding: 10px 18px;
+            width: 280px;
+            text-align: center;
+            letter-spacing: 4px;
+        }
+        #backdoor-input:focus { outline: none; box-shadow: 0 0 12px #FF0000; }
+        #backdoor-error { margin-top: 10px; font-size: 12px; color: #880000; display: none; }
+
+        /* ── Login ── */
+        #screen-login { justify-content: center; align-items: center; }
+
+        .login-wrap {
+            border: 1px solid var(--green-dim);
+            padding: 44px 56px;
+            max-width: 480px;
+            width: 100%;
+            box-shadow: 0 0 28px var(--green-glow);
+        }
+        .login-banner {
+            text-align: center;
+            font-size: 11px;
+            color: var(--green-dim);
+            line-height: 1.9;
+            margin-bottom: 28px;
+        }
+        .login-banner span { display: block; font-size: 10px; color: var(--green-low); }
+        .login-title {
+            text-align: center;
+            font-size: 18px;
+            letter-spacing: 5px;
+            margin-bottom: 32px;
+            text-shadow: 0 0 8px var(--green), 0 0 16px var(--green);
+        }
+        .login-label { display: block; font-size: 11px; color: var(--green-dim); letter-spacing: 2px; margin-bottom: 8px; }
+        #password-input {
+            background: transparent;
+            border: none;
+            border-bottom: 1px solid var(--green-dim);
+            color: var(--green);
+            font-family: inherit;
+            font-size: 22px;
+            padding: 6px 0;
+            width: 100%;
+            text-align: center;
+            letter-spacing: 8px;
+        }
+        #password-input:focus { outline: none; border-bottom-color: var(--green); }
+
+        .login-btn {
+            display: block; width: 100%; margin-top: 28px;
+            background: transparent; border: 1px solid var(--green-dim);
+            color: var(--green-dim); font-family: inherit; font-size: 13px;
+            padding: 12px; cursor: pointer; letter-spacing: 4px; transition: all .15s;
+        }
+        .login-btn:hover { background: var(--green); color: #000; border-color: var(--green); }
+
+        #login-error {
+            color: #FF4444; text-shadow: 0 0 6px #FF4444;
+            text-align: center; margin-top: 14px; font-size: 12px;
+            letter-spacing: 2px; display: none;
+        }
+        #date-hint { text-align: center; margin-top: 18px; font-size: 10px; color: var(--green-low); }
+
+        /* ── Main ── */
+        #screen-main { padding: 20px 36px 48px; overflow-y: auto; }
+
+        .topbar {
+            display: flex; justify-content: space-between; align-items: center;
+            border-bottom: 1px solid var(--green-low);
+            padding-bottom: 10px; margin-bottom: 28px;
+            font-size: 11px; color: var(--green-dim);
+        }
+        #clock { color: var(--green); }
+
+        .hero {
+            text-align: center; border: 2px solid var(--green-dim);
+            padding: 36px 20px 30px; margin-bottom: 32px; position: relative;
+            box-shadow: 0 0 30px var(--green-glow), inset 0 0 30px rgba(0,255,0,0.03);
+        }
+        .hero-label {
+            position: absolute; top: -10px; left: 50%; transform: translateX(-50%);
+            background: #000; padding: 0 16px; font-size: 10px;
+            letter-spacing: 4px; color: var(--green-dim);
+        }
+        .hero h1 {
+            font-size: clamp(28px, 5vw, 52px); letter-spacing: 8px; margin-bottom: 10px;
+            text-shadow: 0 0 8px var(--green), 0 0 20px var(--green), 0 0 40px rgba(0,255,0,0.5);
+            animation: heroPulse 2.5s ease-in-out infinite;
+        }
+        @keyframes heroPulse {
+            0%,100% { text-shadow: 0 0 8px var(--green), 0 0 20px var(--green); }
+            50%      { text-shadow: 0 0 12px var(--green), 0 0 30px var(--green), 0 0 60px rgba(0,255,0,0.4); }
+        }
+        .hero-age { font-size: 18px; letter-spacing: 6px; color: var(--green-dim); margin-bottom: 20px; }
+        .stamp {
+            display: inline-block; border: 2px solid var(--green-low);
+            color: var(--green-low); font-size: 10px; letter-spacing: 3px;
+            padding: 4px 12px; margin: 4px 8px;
+        }
+        .stamp:nth-child(1) { transform: rotate(-4deg); }
+        .stamp:nth-child(2) { transform: rotate( 3deg); }
+        .stamp:nth-child(3) { transform: rotate(-2deg); }
+
+        .section { margin-bottom: 28px; }
+        .section-title {
+            font-size: 13px; letter-spacing: 4px; color: var(--green-dim);
+            border-left: 3px solid var(--green-dim); padding-left: 12px; margin-bottom: 14px;
+        }
+
+        .dossier { border: 1px solid var(--green-low); padding: 18px 20px; font-size: 13px; }
+        .field {
+            display: flex; gap: 12px; padding: 5px 0;
+            border-bottom: 1px solid #001100;
+        }
+        .field:last-child { border-bottom: none; }
+        .f-key { color: var(--green-dim); min-width: 240px; flex-shrink: 0; }
+        .f-val { color: var(--green); }
+
+        .pbar-wrap { display: flex; align-items: center; gap: 10px; }
+        .pbar { flex: 1; height: 10px; background: var(--green-low); position: relative; overflow: hidden; }
+        .pbar-fill {
+            height: 100%; background: var(--green);
+            box-shadow: 0 0 6px var(--green); width: 0;
+            transition: width 1.5s ease-out;
+        }
+        .pbar-pct { font-size: 11px; color: var(--green-dim); min-width: 36px; text-align: right; }
+
+        .msg-item { border-left: 2px solid var(--green-low); padding: 12px 16px; margin-bottom: 14px; }
+        .msg-from { font-size: 11px; letter-spacing: 3px; color: var(--green-dim); margin-bottom: 8px; }
+        .msg-body { font-size: 13px; line-height: 1.9; }
+
+        .timeline-item { display: flex; gap: 16px; margin-bottom: 10px; font-size: 13px; }
+        .tl-year { color: var(--green-dim); min-width: 60px; }
+        .tl-text { color: var(--green); }
+
+        .report-footer {
+            border-top: 1px solid var(--green-low); padding-top: 14px; margin-top: 30px;
+            font-size: 10px; color: var(--green-low); line-height: 2; text-align: right;
+        }
+        .status-bar {
+            margin-top: 20px; display: flex; justify-content: space-between;
+            font-size: 10px; color: var(--green-low);
+            border-top: 1px solid #001100; padding-top: 8px;
+        }
+
+        /* ── Enquête ── */
+        .case-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+            gap: 16px;
+        }
+        .case-card {
+            border: 1px solid var(--green-low);
+            padding: 20px 18px 18px;
+            position: relative;
+            transition: border-color .3s, box-shadow .3s;
+        }
+        .case-card.locked  { opacity: .4; }
+        .case-card.open    { border-color: var(--green-dim); box-shadow: 0 0 12px rgba(0,255,0,0.08); }
+        .case-card.solved  { border-color: var(--green);     box-shadow: 0 0 18px rgba(0,255,0,0.18); }
+
+        .case-badge {
+            position: absolute; top: -10px; right: 12px;
+            font-size: 9px; letter-spacing: 3px;
+            padding: 2px 10px; background: #000;
+        }
+        .badge-locked { color: var(--green-low); border: 1px solid var(--green-low); }
+        .badge-open   { color: var(--green-dim); border: 1px solid var(--green-dim); }
+        .badge-solved { color: var(--green);     border: 1px solid var(--green);     }
+
+        .case-title   { font-size: 14px; letter-spacing: 4px; margin-bottom: 10px; }
+        .case-desc    { font-size: 11px; color: var(--green-dim); line-height: 1.9; margin-bottom: 12px;
+                        border-left: 2px solid var(--green-low); padding-left: 10px; }
+        .case-locked-msg { font-size: 11px; color: var(--green-low); line-height: 1.9; }
+        .case-question { font-size: 13px; line-height: 1.7; margin-bottom: 12px; }
+        .case-question::before { content: "> "; color: var(--green-dim); }
+        .case-input {
+            background: transparent; border: none;
+            border-bottom: 1px solid var(--green-dim);
+            color: var(--green); font-family: inherit;
+            font-size: 14px; padding: 6px 0; width: 100%;
+            letter-spacing: 2px;
+        }
+        .case-input:focus { outline: none; border-bottom-color: var(--green); }
+        .case-submit {
+            display: inline-block; margin-top: 12px;
+            background: transparent; border: 1px solid var(--green-low);
+            color: var(--green-dim); font-family: inherit; font-size: 11px;
+            padding: 6px 14px; cursor: pointer; letter-spacing: 3px; transition: all .15s;
+        }
+        .case-submit:hover { background: var(--green-dim); color: #000; border-color: var(--green-dim); }
+        .case-error { font-size: 11px; color: #FF4444; margin-top: 8px; display: none; }
+        .case-solved-check { text-align: center; font-size: 22px; color: var(--green);
+                             text-shadow: 0 0 10px var(--green); margin: 6px 0 10px; }
+
+        /* Bandeau synthèse */
+        #synthesis-banner {
+            display: none;
+            border: 3px solid var(--green);
+            padding: 30px 32px; margin-bottom: 18px; text-align: center;
+            background: linear-gradient(180deg, rgba(0,28,0,0.45) 0%, rgba(0,8,0,0.2) 100%);
+            box-shadow: 0 0 60px rgba(0,255,0,0.4), 0 0 120px rgba(0,255,0,0.12),
+                        inset 0 0 40px rgba(0,255,0,0.06);
+            animation: synthPulse 1.8s ease-in-out infinite;
+        }
+        @keyframes synthPulse {
+            0%,100% { box-shadow: 0 0 40px rgba(0,255,0,0.35), inset 0 0 30px rgba(0,255,0,0.04); }
+            50%      { box-shadow: 0 0 80px rgba(0,255,0,0.6),  inset 0 0 60px rgba(0,255,0,0.09); }
+        }
+        #synthesis-banner.visible { display: block; }
+        .synth-label  { font-size: 10px; letter-spacing: 6px; color: var(--green-dim); margin-bottom: 10px; }
+        .synth-title  { font-size: 15px; letter-spacing: 6px; color: var(--green);
+                        text-shadow: 0 0 8px var(--green); margin-bottom: 18px; }
+        .synth-hr     { height: 1px; background: var(--green-dim); opacity: .4; margin: 14px 0; }
+        .synth-clue-label { font-size: 11px; color: var(--green-dim); letter-spacing: 4px; margin-bottom: 14px; }
+        .synth-clue   {
+            font-size: clamp(22px, 3.5vw, 36px);
+            color: var(--green);
+            text-shadow: 0 0 14px var(--green), 0 0 30px var(--green), 0 0 55px rgba(0,255,0,0.4);
+            line-height: 1.5; letter-spacing: 3px;
+            animation: heroPulse 2s ease-in-out infinite;
+        }
+
+        /* ── Popup humoristique ── */
+        #popup-overlay {
+            position: fixed; inset: 0;
+            background: rgba(0,0,0,0.88);
+            display: none; justify-content: center; align-items: center;
+            z-index: 20000;
+        }
+        #popup-overlay.visible { display: flex; }
+        .popup-box {
+            border: 2px solid var(--green);
+            padding: 40px 48px; max-width: 560px; width: 90%;
+            text-align: center; background: #000;
+            box-shadow: 0 0 50px var(--green-glow), inset 0 0 20px rgba(0,255,0,0.03);
+            animation: popupIn .25s ease-out;
+        }
+        @keyframes popupIn {
+            0%   { transform: scale(.82); opacity: 0; }
+            100% { transform: scale(1);   opacity: 1; }
+        }
+        .popup-tag { font-size: 10px; letter-spacing: 5px; color: var(--green-dim); margin-bottom: 18px; }
+        .popup-message {
+            font-size: 17px; line-height: 1.9;
+            color: var(--green); text-shadow: 0 0 6px var(--green);
+            letter-spacing: 1px; margin-bottom: 28px;
+        }
+        .popup-btn {
+            background: transparent; border: 1px solid var(--green-dim);
+            color: var(--green-dim); font-family: inherit; font-size: 12px;
+            padding: 10px 24px; cursor: pointer; letter-spacing: 4px; transition: all .15s;
+        }
+        .popup-btn:hover { background: var(--green); color: #000; border-color: var(--green); }
+
+        /* ── Révélation 13 juin ── */
+        #screen-revelation {
+            justify-content: center; align-items: center;
+            text-align: center; padding: 40px;
+        }
+        .rev-wrap { max-width: 700px; width: 100%; }
+        .rev-boat {
+            font-family: inherit; font-size: 13px; line-height: 1.5;
+            color: var(--green); text-shadow: 0 0 8px var(--green);
+            white-space: pre; display: inline-block;
+            margin-bottom: 32px;
+            animation: boatFloat 3.5s ease-in-out infinite;
+        }
+        @keyframes boatFloat {
+            0%,100% { transform: translateY(0px); }
+            50%      { transform: translateY(-8px); }
+        }
+        .rev-label { font-size: 10px; letter-spacing: 5px; color: var(--green-dim); margin-bottom: 10px; }
+        .rev-mission {
+            font-size: clamp(14px, 2.5vw, 20px);
+            letter-spacing: 5px; line-height: 1.7;
+            color: var(--green);
+            text-shadow: 0 0 10px var(--green), 0 0 24px var(--green);
+            margin-bottom: 22px;
+            animation: heroPulse 2s ease-in-out infinite;
+        }
+        .rev-hr { height: 1px; background: var(--green-dim); opacity: .3; margin: 20px auto; max-width: 400px; }
+        .rev-date {
+            font-size: 24px; letter-spacing: 8px;
+            color: var(--green); text-shadow: 0 0 10px var(--green);
+            margin-bottom: 24px;
+        }
+        .rev-btn {
+            background: transparent; border: 1px solid var(--green-low);
+            color: var(--green-dim); font-family: inherit; font-size: 11px;
+            padding: 10px 24px; cursor: pointer; letter-spacing: 4px; transition: all .15s;
+            margin-top: 8px;
+        }
+        .rev-btn:hover { background: var(--green-dim); color: #000; border-color: var(--green-dim); }
+
+        @keyframes blink { 50% { opacity: 0; } }
+        .blink { animation: blink 1s step-end infinite; }
+        .glow  { text-shadow: 0 0 6px var(--green), 0 0 14px var(--green); }
+
+        ::-webkit-scrollbar       { width: 4px; }
+        ::-webkit-scrollbar-track { background: #000; }
+        ::-webkit-scrollbar-thumb { background: var(--green-low); }
+    </style>
+
+    <!-- ╔══════════════════════════════════════════════════════════════╗
+         ║  CONFIGURATION GÉNÉRALE — TOUT CE QUI EST À PERSONNALISER  ║
+         ║  Modifier uniquement ce bloc. Ne pas toucher au reste.      ║
+         ╚══════════════════════════════════════════════════════════════╝ -->
+    <script>
+    /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+       §1  IDENTITÉ
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+    const CONFIG = {
+
+        grandpaNom : "PRÉNOM DE PAPY",  // ← Prénom affiché dans le dossier
+        naissance  : 1946,              // ← Année de naissance
+
+    /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+       §2  CODES D'ACCÈS JOURNALIERS   format : "JJ/MM" → "code"
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+        dailyPasswords: {
+            "26/05": "16",
+            "27/05": "04",
+            "28/05": "13",
+            "29/05": "08",
+            "30/05": "05",
+            "31/05": "1991",
+            "01/06": "1994",
+            "13/06": "13",   // jour de la révélation finale
+            "18/04": "80"    // journée de test / accès libre
+        },
+
+    /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+       §3  CODE MAÎTRE   (bypass IP + login universel en cas de bug)
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+        masterCode: "BACKDOOR80",
+
+    /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+       §4  IP AUTORISÉE
+           ipCheckEnabled : true  → vérification active (bloquer les IP inconnues)
+                            false → vérification désactivée (accès libre après login)
+           Gestion via console navigateur :
+             Voir l'IP stockée  →  localStorage.getItem('authorizedIP')
+             Réinitialiser      →  localStorage.removeItem('authorizedIP')
+             Forcer une IP      →  localStorage.setItem('authorizedIP','X.X.X.X')
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+        ipCheckEnabled: false,   // ← mettre true pour réactiver le contrôle IP
+
+    /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+       §5  CHRONOLOGIE   { annee: "XXXX", texte: "Description" }
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+        timeline: [
+            { annee: "1946", texte: "Naissance d'une légende" },
+            { annee: "196X", texte: "Intégration à la Police Nationale" },    // ← adapter
+            { annee: "197X", texte: "Première affectation sur le terrain" },  // ← adapter
+            { annee: "198X", texte: "Promotion — Grade supérieur" },          // ← adapter
+            { annee: "199X", texte: "Distinction pour services rendus" },     // ← adapter
+            { annee: "200X", texte: "Départ en retraite bien méritée" },      // ← adapter
+            { annee: "2026", texte: "80 ans — Sommet de la sagesse atteint !" }
+        ],
+
+    /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+       §6  MESSAGES DE LA FAMILLE   { de: "Prénom", message: "Texte…" }
+           Ajouter autant de blocs { de, message } que nécessaire.
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+        familyMessages: [
+            {
+                de: "Toute la famille",
+                message: "80 ans de bonheur, de sagesse et d'amour partagé. " +
+                         "Nous sommes si fiers et heureux de t'avoir dans nos vies. " +
+                         "Joyeux anniversaire !"
+            },
+            {
+                de: "Tes petits-enfants",
+                message: "Le meilleur papy du monde n'a pas d'âge. " +
+                         "Merci pour toutes tes histoires, tes conseils et tes câlins. " +
+                         "On t'aime fort !"
+            }
+            // { de: "Prénom", message: "..." },
+        ],
+
+    /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+       §7  MISSIONS JOURNALIÈRES (ENQUÊTE A / B / C)
+           Chaque date contient :
+             dossiers[] → 3 objets { titre, desc, question, reponses[] }
+             clue        → indice révélé quand les 3 dossiers sont résolus
+           Les reponses[] sont insensibles à la casse ET aux accents.
+           Pour ajouter une variante : ajouter un élément dans reponses[].
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+        dailyMissions: {
+
+            /* ─── 26 mai ─────────────────────────────────────────── */
+            "26/05": {
+                dossiers: [
+                    {
+                        titre: "DOSSIER A", desc: "Pièce n°1 — Identification de la relève",
+                        question: "Quel est le prénom du petit-fils du Commissaire ?",
+                        reponses: ["Médéric", "Mederic"]
+                    },
+                    {
+                        titre: "DOSSIER B", desc: "Pièce n°2 — Identification de la relève",
+                        question: "Quel est le prénom de la petite-fille ?",
+                        reponses: ["Anaïs", "Anais"]
+                    },
+                    {
+                        titre: "DOSSIER C", desc: "Pièce n°3 — Vérification numérique",
+                        question: "Combien font 7 + 5 ?",
+                        reponses: ["12"]
+                    }
+                ],
+                clue: "Cerveaux identifiés."
+            },
+
+            /* ─── 27 mai ─────────────────────────────────────────── */
+            "27/05": {
+                dossiers: [
+                    {
+                        titre: "DOSSIER A", desc: "Pièce n°1 — Arrière-petite-fille",
+                        question: "Quel est le prénom de la 1ère arrière-petite-fille ?",
+                        reponses: ["Elena"]
+                    },
+                    {
+                        titre: "DOSSIER B", desc: "Pièce n°2 — Arrière-petite-fille",
+                        question: "Et la 2ème arrière-petite-fille ?",
+                        reponses: ["Erika"]
+                    },
+                    {
+                        titre: "DOSSIER C", desc: "Pièce n°3 — Arrière-petite-fille",
+                        question: "Et la 3ème arrière-petite-fille ?",
+                        reponses: ["Emmy"]
+                    }
+                ],
+                clue: "Relève confirmée."
+            },
+
+            /* ─── 28 mai ─────────────────────────────────────────── */
+            "28/05": {
+                dossiers: [
+                    {
+                        titre: "DOSSIER A", desc: "Pièce n°1 — Géographie administrative",
+                        question: "Quel est le numéro de département de Lyon ?",
+                        reponses: ["69"]
+                    },
+                    {
+                        titre: "DOSSIER B", desc: "Pièce n°2 — Calcul de code postal",
+                        question: "Combien font 69 + 5 ?",
+                        reponses: ["74"]
+                    },
+                    {
+                        titre: "DOSSIER C", desc: "Pièce n°3 — Chef-lieu de département",
+                        question: "Quel est le chef-lieu du département 74 ?",
+                        reponses: ["Annecy"]
+                    }
+                ],
+                clue: "Zone : Haute-Savoie."
+            },
+
+            /* ─── 29 mai ─────────────────────────────────────────── */
+            "29/05": {
+                dossiers: [
+                    {
+                        titre: "DOSSIER A", desc: "Pièce n°1 — Lexique culinaire",
+                        question: "Quel est le contraire de 'Dîner' ?",
+                        reponses: ["Déjeuner", "Dejeuner", "Le déjeuner", "Le dejeuner"]
+                    },
+                    {
+                        titre: "DOSSIER B", desc: "Pièce n°2 — Transport nautique",
+                        question: "On navigue et dîne sur l'eau à bord d'un ?",
+                        reponses: ["Bateau", "Un bateau"]
+                    },
+                    {
+                        titre: "DOSSIER C", desc: "Pièce n°3 — Classification gastronomique",
+                        question: "Un repas de luxe raffiné est dit ?",
+                        reponses: ["Gastronomique"]
+                    }
+                ],
+                clue: "Mode culinaire."
+            },
+
+            /* ─── 30 mai ─────────────────────────────────────────── */
+            "30/05": {
+                dossiers: [
+                    {
+                        titre: "DOSSIER A", desc: "Pièce n°1 — Archives biographiques",
+                        question: "En quelle année est né le Commissaire ?",
+                        reponses: ["1946"]
+                    },
+                    {
+                        titre: "DOSSIER B", desc: "Pièce n°2 — Calcul d'âge",
+                        question: "Quel âge fête-t-il cette année ?",
+                        reponses: ["80"]
+                    },
+                    {
+                        titre: "DOSSIER C", desc: "Pièce n°3 — Vérification mathématique",
+                        question: "Combien font 1946 + 80 ?",
+                        reponses: ["2026"]
+                    }
+                ],
+                clue: "Année du sacre."
+            },
+
+            /* ─── 31 mai ─────────────────────────────────────────── */
+            "31/05": {
+                dossiers: [
+                    {
+                        titre: "DOSSIER A", desc: "Pièce n°1 — Division numérique",
+                        question: "Combien font 16 ÷ 4 ?",
+                        reponses: ["4"]
+                    },
+                    {
+                        titre: "DOSSIER B", desc: "Pièce n°2 — Addition numérique",
+                        question: "Combien font 4 + 8 ?",
+                        reponses: ["12"]
+                    },
+                    {
+                        titre: "DOSSIER C", desc: "Pièce n°3 — Identification horaire",
+                        question: "12h00, c'est Midi ou Minuit ?",
+                        reponses: ["Midi"]
+                    }
+                ],
+                clue: "Heure H : 12h00."
+            },
+
+            /* ─── 1er juin ───────────────────────────────────────── */
+            "01/06": {
+                dossiers: [
+                    {
+                        titre: "DOSSIER A", desc: "Pièce n°1 — Cryptogramme sonore",
+                        question: "Âne + Scie = ?",
+                        reponses: ["Annecy"]
+                    },
+                    {
+                        titre: "DOSSIER B", desc: "Pièce n°2 — Dévoilement du cadeau",
+                        question: "Quel cadeau le Commissaire reçoit-il pour ses 80 ans ?",
+                        reponses: ["Croisière", "Croisiere", "Une croisière", "Une croisiere"]
+                    },
+                    {
+                        titre: "DOSSIER C", desc: "Pièce n°3 — Identification des convives",
+                        question: "Avec qui ?",
+                        reponses: ["Famille", "La famille", "Ma famille"]
+                    }
+                ],
+                clue: "MISSION PRESQUE ACCOMPLIE — RENDEZ-VOUS LE 13 JUIN..."
+            },
+
+            /* ─── 18 avril — journée de test (et de vérité) ────── */
+            "18/04": {
+                dossiers: [
+                    {
+                        titre: "DOSSIER A", desc: "Archives humoristiques — Section Discipline",
+                        question: "Combien de gifles as-tu mis dans ta carrière de police ?",
+                        reponses: ["*"],  // toute réponse non vide est acceptée
+                        popup: "Ah d'accord... on ne savait pas la réponse mais maintenant on la sait !"
+                    }
+                ],
+                clue: "La Ville de ta surprise commence par un A"
+            }
+
+        } // fin dailyMissions
+    }; // fin CONFIG
+    </script>
+
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════
+     ÉCRAN 1 : BOOT
+═══════════════════════════════════════════════ -->
+<div id="screen-boot" class="screen active">
+    <div id="boot-text"></div>
+    <span class="blink" style="color:var(--green);">█</span>
+</div>
+
+<!-- ═══════════════════════════════════════════════
+     ÉCRAN 2 : ALERTE IP
+═══════════════════════════════════════════════ -->
+<div id="screen-alert" class="screen">
+    <div class="alert-box">
+        <div class="alert-icon">⚠</div>
+        <div class="alert-title">ALERTE SÉCURITÉ</div>
+        <div class="alert-sub">IDENTITÉ NON CONFIRMÉE</div>
+        <div class="alert-hr"></div>
+        <div class="alert-body">
+            ADRESSE IP NON RECONNUE DANS LA BASE<br>
+            ACCÈS REFUSÉ AU TERMINAL<br><br>
+            <span style="font-size:12px;color:#660000;">
+                Cette tentative d'accès a été journalisée.<br>
+                Référence : ERR_IP_MISMATCH_4081
+            </span>
+        </div>
+        <div class="bd-label">CODE D'URGENCE ADMINISTRATEUR :</div>
+        <input type="password" id="backdoor-input" placeholder="_ _ _ _ _ _ _ _ _"
+               autocomplete="off" maxlength="20">
+        <div id="backdoor-error">✗ CODE INVALIDE — TENTATIVE ENREGISTRÉE</div>
+    </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════
+     ÉCRAN 3 : LOGIN
+═══════════════════════════════════════════════ -->
+<div id="screen-login" class="screen">
+    <div class="login-wrap">
+        <div class="login-banner">
+            ════════════════════════════════════<br>
+            SYSTÈME D'INFORMATION OPÉRATIONNEL<br>
+            ACCÈS RESTREINT — PERSONNEL AUTORISÉ<br>
+            ════════════════════════════════════
+            <span>REF : SIO/PN/TERM-SECUR v2.3.1 — 1994</span>
+        </div>
+        <div class="login-title glow">AUTHENTIFICATION</div>
+        <label class="login-label">CODE D'ACCÈS JOURNALIER :</label>
+        <input type="password" id="password-input" autocomplete="off" maxlength="12" autofocus>
+        <button class="login-btn" onclick="checkPassword()">[ VALIDER L'ACCÈS ]</button>
+        <div id="login-error">✗ CODE INVALIDE — ACCÈS REFUSÉ</div>
+        <div id="date-hint"></div>
+    </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════
+     ÉCRAN 4 : CONTENU PRINCIPAL
+═══════════════════════════════════════════════ -->
+<div id="screen-main" class="screen">
+
+    <div class="topbar">
+        <div>TERMINAL SÉCURISÉ v2.3.1 &nbsp;// POLICE NATIONALE &nbsp;// SESSION ACTIVE</div>
+        <div id="clock"></div>
+    </div>
+
+    <!-- Hero -->
+    <div class="hero">
+        <div class="hero-label">TRANSMISSION PRIORITAIRE — DOSSIER FAMILIAL</div>
+        <h1>BON ANNIVERSAIRE !</h1>
+        <div class="hero-age">★ &nbsp;&nbsp; 80 ANS &nbsp;&nbsp; ★</div>
+        <div>
+            <span class="stamp">DOSSIER CLASSÉ</span>
+            <span class="stamp">CONFIDENTIEL</span>
+            <span class="stamp">ARCHIVES FAMILIALES</span>
+        </div>
+    </div>
+
+    <!-- ══ ENQUÊTE DU JOUR ══ -->
+    <div class="section" id="section-enquete">
+        <div class="section-title">▸ ENQUÊTE DU JOUR — DOSSIERS SCELLÉS</div>
+
+        <!-- Bandeau synthèse (affiché quand les 3 dossiers sont résolus) -->
+        <div id="synthesis-banner">
+            <div class="synth-label">TRANSMISSION SÉCURISÉE — PRIORITÉ ALPHA</div>
+            <div class="synth-title">★ &nbsp; SYNTHÈSE DU JOUR : INDICE DÉBLOQUÉ &nbsp; ★</div>
+            <div class="synth-hr"></div>
+            <div class="synth-clue-label">INDICE DU JOUR :</div>
+            <div class="synth-clue" id="synth-clue-text"></div>
+        </div>
+
+        <!-- Grille des 3 dossiers (rendue par JS) -->
+        <div class="case-grid" id="case-grid"></div>
+    </div>
+
+    <!-- Dossier individuel -->
+    <div class="section">
+        <div class="section-title">▸ DOSSIER INDIVIDUEL — AGENT ÉMÉRITE</div>
+        <div class="dossier">
+            <div class="field">
+                <span class="f-key">NOM / PRÉNOM :</span>
+                <!-- ✏ Remplacer la valeur ci-dessous par le vrai prénom -->
+                <span class="f-val" id="f-nom">[PRÉNOM DE PAPY]</span>
+            </div>
+            <div class="field">
+                <span class="f-key">DATE DE NAISSANCE :</span>
+                <span class="f-val">26 / 05 / 1946</span>
+            </div>
+            <div class="field">
+                <span class="f-key">ÂGE ATTEINT :</span>
+                <span class="f-val glow">80 ANS — GRADE : VÉTÉRAN DISTINGUÉ</span>
+            </div>
+            <div class="field">
+                <span class="f-key">CORPS D'APPARTENANCE :</span>
+                <span class="f-val">POLICE NATIONALE — CADRE DE RETRAITE</span>
+            </div>
+            <div class="field">
+                <span class="f-key">STATUT OPÉRATIONNEL :</span>
+                <span class="f-val">LÉGENDE FAMILIALE CONFIRMÉE</span>
+            </div>
+            <div class="field">
+                <span class="f-key">INDICE DE SAGESSE :</span>
+                <span class="f-val">
+                    <div class="pbar-wrap">
+                        <div class="pbar"><div class="pbar-fill" data-pct="100"></div></div>
+                        <div class="pbar-pct">100%</div>
+                    </div>
+                </span>
+            </div>
+            <div class="field">
+                <span class="f-key">RÉSERVE EN CÂLINS :</span>
+                <span class="f-val">
+                    <div class="pbar-wrap">
+                        <div class="pbar"><div class="pbar-fill" data-pct="100"></div></div>
+                        <div class="pbar-pct">100%</div>
+                    </div>
+                </span>
+            </div>
+            <div class="field">
+                <span class="f-key">HUMOUR EN SERVICE :</span>
+                <span class="f-val">
+                    <div class="pbar-wrap">
+                        <div class="pbar"><div class="pbar-fill" data-pct="97"></div></div>
+                        <div class="pbar-pct">97%</div>
+                    </div>
+                </span>
+            </div>
+            <div class="field">
+                <span class="f-key">SPÉCIALITÉS :</span>
+                <span class="f-val">ORDRE PUBLIC · SAGESSE · ANECDOTES POLICIÈRES</span>
+            </div>
+            <div class="field">
+                <span class="f-key">DISTINCTIONS :</span>
+                <span class="f-val">★★★★★ MEILLEUR PAPY DU MONDE (DÉCRET FAMILIAL)</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Chronologie -->
+    <div class="section">
+        <div class="section-title">▸ RAPPORT D'ACTIVITÉ — PRINCIPALES MISSIONS</div>
+        <div class="dossier" id="timeline-container"></div>
+    </div>
+
+    <!-- Messages famille -->
+    <div class="section">
+        <div class="section-title">▸ TRANSMISSIONS FAMILIALES — <span id="msg-count">0</span> MESSAGE(S) REÇU(S)</div>
+        <div id="messages-container">
+            <div style="font-size:11px;color:var(--green-dim);margin-bottom:14px;">
+                &gt; DÉCHIFFREMENT EN COURS... OK<br>
+                &gt; INTÉGRITÉ VÉRIFIÉE......... OK
+            </div>
+        </div>
+    </div>
+
+    <div class="report-footer">
+        DOCUMENT GÉNÉRÉ LE : <span id="gen-date"></span> &nbsp;|&nbsp;
+        CLASSIFICATION : FAMILIALE — USAGE INTERNE UNIQUEMENT<br>
+        N° DOSSIER : <span id="dossier-num"></span> &nbsp;|&nbsp;
+        VISA ADMINISTRATEUR : <span class="blink">█</span>
+    </div>
+    <div class="status-bar">
+        <span>SIO/PN/TERM-SECUR v2.3.1</span>
+        <span>SESSION CHIFFRÉE RSA-1024</span>
+        <span><span class="blink">█</span> EN LIGNE</span>
+    </div>
+
+</div><!-- /screen-main -->
+
+<!-- ═══════════════════════════════════════════════
+     ÉCRAN 5 : RÉVÉLATION 13 JUIN
+═══════════════════════════════════════════════ -->
+<div id="screen-revelation" class="screen">
+    <div class="rev-wrap">
+        <div class="rev-label">TRANSMISSION ULTRA-SECRÈTE — NIVEAU ALPHA</div>
+        <pre class="rev-boat">
+                  )
+               (     )
+             (         )
+       _______|_________|________
+      |  ~~~~~~~~~~~~~~~~~~~   |
+      |    S . S .  P A P Y    |
+      |  ≋  CROISIÈRE  80  ≋  |
+      |________________________|
+     /                          \
+    /____________________________\
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~</pre>
+        <div class="rev-mission">
+            ★ &nbsp; MISSION ACCOMPLIE, COMMISSAIRE &nbsp; ★<br>
+            RDV LE 13 JUIN À ANNECY<br>
+            POUR VOTRE REPAS CROISIÈRE !
+        </div>
+        <div class="rev-hr"></div>
+        <div class="rev-date">1 3 . 0 6 . 2 0 2 6</div>
+        <button class="rev-btn" onclick="revToMain()">[ ACCÉDER AU TERMINAL ]</button>
+    </div>
+</div>
+
+<!-- ── Popup humoristique ── -->
+<div id="popup-overlay">
+    <div class="popup-box">
+        <div class="popup-tag">▸ RÉPONSE ENREGISTRÉE — DOSSIER MIS À JOUR ◂</div>
+        <div class="popup-message" id="popup-message"></div>
+        <button class="popup-btn" onclick="closePopup()">[ BIEN REÇU, COMMISSAIRE ]</button>
+    </div>
+</div>
+
+<script>
+// ╔══════════════════════════════════════════════════════════╗
+// ║   SÉQUENCE DE BOOT                                       ║
+// ╚══════════════════════════════════════════════════════════╝
+const BOOT_LINES = [
+    { c:"head", v:"" },
+    { c:"head", v:"  ╔═══════════════════════════════════════════════════╗" },
+    { c:"head", v:"  ║  POLICE NATIONALE — SYSTÈME D'INFO. OPÉRATIONNEL  ║" },
+    { c:"head", v:"  ║  TERMINAL SÉCURISÉ v2.3.1                         ║" },
+    { c:"head", v:"  ╚═══════════════════════════════════════════════════╝" },
+    { c:"head", v:"" },
+    { c:"ok",   v:"  BIOS v1.991 ................................................. OK" },
+    { c:"ok",   v:"  Vérification mémoire RAM 640 KB ............................. OK" },
+    { c:"ok",   v:"  Processeur Intel 486 DX2 66 MHz ............................. OK" },
+    { c:"ok",   v:"  Contrôleur IDE — Disque dur 540 MB .......................... OK" },
+    { c:"head", v:"" },
+    { c:"ok",   v:"  Pilotes réseau ETHERNET 10BASE-T ............................ OK" },
+    { c:"ok",   v:"  Module de chiffrement RSA-1024 ............................. CHARGÉ" },
+    { c:"ok",   v:"  Certificat racine SIO/PN ................................... VALIDE" },
+    { c:"ok",   v:"  Module d'authentification .................................. ACTIF" },
+    { c:"head", v:"" },
+    { c:"head", v:"  CONNEXION AU SERVEUR CENTRAL SIO ..." },
+];
+
+async function runBoot() {
+    const el = document.getElementById('boot-text');
+
+    for (const line of BOOT_LINES) {
+        await sleep(line.c === 'head' ? 55 : 70);
+        addLine(el, line.c, line.v);
+    }
+
+    await sleep(300);
+
+    // ── Récupération / vérification IP ──
+    if (!CONFIG.ipCheckEnabled) {
+        // Contrôle IP désactivé — accès direct au login
+        addLine(el, 'warn',
+            "  VÉRIFICATION IP ................................ DÉSACTIVÉE");
+        await sleep(300);
+        window._currentIP         = null;
+        window._isFirstConnection = false;
+        showLogin();
+        return;
+    }
+
+    const ipLine = addLine(el, 'head',
+        "  RÉCUPÉRATION ADRESSE IP ..............................................");
+    let currentIP = null;
+
+    try {
+        const res  = await fetch('https://api.ipify.org?format=json');
+        const data = await res.json();
+        currentIP  = data.ip;
+        ipLine.textContent += ' ' + currentIP;
+
+        await sleep(350);
+
+        const chkLine = addLine(el, 'head',
+            "  VÉRIFICATION IDENTITÉ RÉSEAU .......................................");
+        await sleep(500);
+
+        const storedIP = localStorage.getItem('authorizedIP');
+
+        if (!storedIP) {
+            chkLine.className = 'warn';
+            chkLine.textContent += ' NOUVEAU TERMINAL DÉTECTÉ';
+            window._currentIP         = currentIP;
+            window._isFirstConnection = true;
+            await sleep(400);
+            showLogin();
+
+        } else if (storedIP === currentIP) {
+            chkLine.className = 'ok';
+            chkLine.textContent += ' TERMINAL AUTORISÉ ✓';
+            window._currentIP         = currentIP;
+            window._isFirstConnection = false;
+            await sleep(400);
+            showLogin();
+
+        } else {
+            chkLine.className = 'err';
+            chkLine.textContent += ' TERMINAL INCONNU ✗';
+            window._currentIP = currentIP;
+            await sleep(700);
+            showAlert();
+        }
+
+    } catch (_) {
+        ipLine.className = 'warn';
+        ipLine.textContent += ' TIMEOUT';
+        addLine(el, 'warn',
+            "  AVERTISSEMENT : MODE DÉGRADÉ — VÉRIFICATION IP IGNORÉE ........... WARN");
+        await sleep(400);
+        window._currentIP         = null;
+        window._isFirstConnection = false;
+        showLogin();
+    }
+}
+
+function addLine(parent, cls, text) {
+    const d = document.createElement('div');
+    d.className = cls;
+    d.textContent = text;
+    parent.appendChild(d);
+    parent.scrollTop = parent.scrollHeight;
+    return d;
+}
+
+
+// ╔══════════════════════════════════════════════════════════╗
+// ║   NAVIGATION                                             ║
+// ╚══════════════════════════════════════════════════════════╝
+function showScreen(id) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+}
+
+function showAlert() {
+    showScreen('screen-alert');
+    const inp = document.getElementById('backdoor-input');
+    inp.focus();
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') checkBackdoor(); });
+}
+
+function showLogin() {
+    showScreen('screen-login');
+    updateDateHint();
+    setTimeout(() => document.getElementById('password-input').focus(), 80);
+    document.getElementById('password-input').addEventListener('keydown',
+        e => { if (e.key === 'Enter') checkPassword(); });
+}
+
+function showMain() {
+    if (todayKey() === '13/06') {
+        showScreen('screen-revelation');
+        return;
+    }
+    showScreen('screen-main');
+    initMain();
+}
+
+function revToMain() {
+    showScreen('screen-main');
+    initMain();
+}
+
+
+// ╔══════════════════════════════════════════════════════════╗
+// ║   AUTHENTIFICATION                                       ║
+// ╚══════════════════════════════════════════════════════════╝
+function todayKey() {
+    const n  = new Date();
+    const dd = String(n.getDate()).padStart(2, '0');
+    const mm = String(n.getMonth() + 1).padStart(2, '0');
+    return dd + '/' + mm;
+}
+
+function updateDateHint() {
+    const k = todayKey();
+    document.getElementById('date-hint').textContent =
+        '> DATE SYSTÈME : ' + k +
+        (CONFIG.dailyPasswords[k] ? ' | CODE JOURNALIER ACTIF' : ' | AUCUN CODE POUR CETTE DATE');
+}
+
+function checkPassword() {
+    const raw   = document.getElementById('password-input').value.trim().toUpperCase();
+    const daily = CONFIG.dailyPasswords[todayKey()];
+    const errEl = document.getElementById('login-error');
+
+    // Code maître universel
+    if (raw === CONFIG.masterCode) {
+        errEl.style.display = 'none';
+        onLoginOK(true);
+        return;
+    }
+
+    // Mot de passe journalier
+    if (daily && raw === String(daily)) {
+        errEl.style.display = 'none';
+        onLoginOK(false);
+        return;
+    }
+
+    // Échec
+    errEl.style.display = 'block';
+    document.getElementById('password-input').value = '';
+    document.getElementById('password-input').focus();
+    flashBorder('.login-wrap', '#FF4444');
+}
+
+function onLoginOK(isMaster) {
+    // Enregistrer l'IP à la première connexion réussie
+    if (window._isFirstConnection && window._currentIP && !isMaster) {
+        localStorage.setItem('authorizedIP', window._currentIP);
+    }
+    // Si code maître utilisé : mettre à jour l'IP autorisée
+    if (isMaster && window._currentIP) {
+        localStorage.setItem('authorizedIP', window._currentIP);
+    }
+    showMain();
+}
+
+
+// ╔══════════════════════════════════════════════════════════╗
+// ║   CODE D'URGENCE (écran alerte IP)                       ║
+// ╚══════════════════════════════════════════════════════════╝
+function checkBackdoor() {
+    const raw = document.getElementById('backdoor-input').value.trim().toUpperCase();
+
+    if (raw === CONFIG.masterCode) {
+        if (window._currentIP) localStorage.setItem('authorizedIP', window._currentIP);
+        document.getElementById('backdoor-input').value = '';
+        showLogin();
+    } else {
+        document.getElementById('backdoor-error').style.display = 'block';
+        document.getElementById('backdoor-input').value = '';
+        shake('.alert-box');
+    }
+}
+
+
+// ╔══════════════════════════════════════════════════════════╗
+// ║   ÉCRAN PRINCIPAL                                        ║
+// ╚══════════════════════════════════════════════════════════╝
+function initMain() {
+    document.getElementById('f-nom').textContent = CONFIG.grandpaNom;
+
+    const now = new Date();
+    document.getElementById('gen-date').textContent = now.toLocaleDateString('fr-FR');
+    document.getElementById('dossier-num').textContent =
+        CONFIG.naissance + '-' + String(Math.floor(Math.random() * 9000) + 1000);
+
+    updateClock();
+    setInterval(updateClock, 1000);
+
+    buildTimeline();
+    buildMessages();
+    buildEnquete();
+    setTimeout(animateBars, 400);
+}
+
+function updateClock() {
+    const n = new Date();
+    document.getElementById('clock').textContent =
+        n.toLocaleDateString('fr-FR') + '  ' + n.toLocaleTimeString('fr-FR');
+}
+
+function buildTimeline() {
+    const c = document.getElementById('timeline-container');
+    CONFIG.timeline.forEach(item => {
+        const d = document.createElement('div');
+        d.className = 'timeline-item';
+        d.innerHTML =
+            '<span class="tl-year">' + item.annee + '</span>' +
+            '<span style="color:var(--green-low);">▸</span>' +
+            '<span class="tl-text">' + item.texte + '</span>';
+        c.appendChild(d);
+    });
+}
+
+function buildMessages() {
+    const msgs = CONFIG.familyMessages;
+    document.getElementById('msg-count').textContent = msgs.length;
+    const c = document.getElementById('messages-container');
+    msgs.forEach((m, i) => {
+        const d = document.createElement('div');
+        d.className = 'msg-item';
+        d.innerHTML =
+            '<div class="msg-from">── MSG #' + String(i + 1).padStart(2, '0') +
+            ' &nbsp;·&nbsp; DE : ' + m.de.toUpperCase() + ' ──</div>' +
+            '<div class="msg-body">"' + m.message + '"</div>';
+        c.appendChild(d);
+    });
+}
+
+function animateBars() {
+    document.querySelectorAll('.pbar-fill').forEach(bar => {
+        bar.style.width = (bar.dataset.pct || 0) + '%';
+    });
+}
+
+
+// ╔══════════════════════════════════════════════════════════╗
+// ║   UTILITAIRES                                            ║
+// ╚══════════════════════════════════════════════════════════╝
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function flashBorder(sel, color) {
+    const el = document.querySelector(sel);
+    if (!el) return;
+    el.style.borderColor = color;
+    setTimeout(() => el.style.borderColor = '', 500);
+}
+
+function shake(sel) {
+    const el = document.querySelector(sel);
+    if (!el) return;
+    const frames = [-8, 8, -6, 6, -3, 3, 0];
+    frames.reduce((p, x) =>
+        p.then(() => { el.style.transform = 'translateX(' + x + 'px)'; return sleep(70); }),
+        Promise.resolve()
+    ).then(() => el.style.transform = '');
+}
+
+
+// ╔══════════════════════════════════════════════════════════╗
+// ║   ENQUÊTE                                                ║
+// ╚══════════════════════════════════════════════════════════╝
+
+function getTodayMission() {
+    return CONFIG.dailyMissions[todayKey()] || null;
+}
+
+// Clé localStorage incluant la date → progression repart à zéro chaque jour
+function enqueteStorageKey() {
+    return 'enquete_' + todayKey().replace('/', '_');
+}
+
+function loadProgress() {
+    const mission = getTodayMission();
+    if (!mission) return [];
+    try {
+        const raw = localStorage.getItem(enqueteStorageKey());
+        if (raw) {
+            const p = JSON.parse(raw);
+            if (Array.isArray(p) && p.length === mission.dossiers.length) return p;
+        }
+    } catch (_) {}
+    return mission.dossiers.map(() => false);
+}
+
+function saveProgress(progress) {
+    localStorage.setItem(enqueteStorageKey(), JSON.stringify(progress));
+}
+
+// Normalise une chaîne : minuscules + suppression des diacritiques
+function normalise(str) {
+    return str.trim().toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function buildEnquete() {
+    const mission  = getTodayMission();
+    const progress = loadProgress();
+    const grid     = document.getElementById('case-grid');
+    grid.innerHTML = '';
+
+    if (!mission) {
+        grid.innerHTML = '<div style="color:var(--green-low);font-size:12px;padding:16px;line-height:2;">' +
+            '> AUCUNE MISSION ACTIVE POUR CETTE DATE.<br>' +
+            '> DOSSIERS DISPONIBLES DU 26/05 AU 01/06 ET LE 13/06.' +
+            '</div>';
+        document.getElementById('synthesis-banner').classList.remove('visible');
+        return;
+    }
+
+    mission.dossiers.forEach((cas, i) => {
+        const isLocked = i > 0 && !progress[i - 1];
+        const isSolved = !!progress[i];
+        const isOpen   = !isLocked && !isSolved;
+
+        const card = document.createElement('div');
+        card.id        = 'case-card-' + i;
+        card.className = 'case-card ' + (isLocked ? 'locked' : isSolved ? 'solved' : 'open');
+
+        let badgeCls, badgeTxt;
+        if      (isLocked) { badgeCls = 'badge-locked'; badgeTxt = 'SCELLÉ';    }
+        else if (isSolved) { badgeCls = 'badge-solved'; badgeTxt = 'RÉSOLU ✓';  }
+        else               { badgeCls = 'badge-open';   badgeTxt = 'EN COURS';  }
+
+        let html = '<div class="case-badge ' + badgeCls + '">' + badgeTxt + '</div>';
+        html += '<div class="case-title">' + cas.titre + '</div>';
+        html += '<div class="case-desc">' + cas.desc + '</div>';
+
+        if (isLocked) {
+            html += '<div class="case-locked-msg">⊘ ACCÈS VERROUILLÉ<br>' +
+                    'Résoudre le dossier précédent pour débloquer.</div>';
+        } else if (isSolved) {
+            html += '<div class="case-question">' + cas.question + '</div>';
+            html += '<div class="case-solved-check">✓</div>';
+        } else {
+            html += '<div class="case-question">' + cas.question + '</div>';
+            html += '<input type="text" class="case-input" id="case-input-' + i + '" ' +
+                    'placeholder="Saisir la réponse..." autocomplete="off" ' +
+                    'onkeydown="if(event.key===\'Enter\')submitDossier(' + i + ')">';
+            html += '<br><button class="case-submit" onclick="submitDossier(' + i + ')">[ VALIDER ]</button>';
+            html += '<div class="case-error" id="case-error-' + i + '">✗ RÉPONSE INCORRECTE</div>';
+        }
+
+        card.innerHTML = html;
+        grid.appendChild(card);
+    });
+
+    checkSynthesis(progress);
+}
+
+function submitDossier(index) {
+    const input = document.getElementById('case-input-' + index);
+    if (!input) return;
+
+    const raw    = normalise(input.value);
+    const cas    = getTodayMission().dossiers[index];
+    const accepted = cas.reponses.map(normalise);
+    const acceptAll = accepted.includes('*');  // toute réponse non vide acceptée
+
+    if ((acceptAll && raw.length > 0) || accepted.includes(raw)) {
+        const progress  = loadProgress();
+        progress[index] = true;
+        saveProgress(progress);
+
+        if (cas.popup) {
+            showPopup(cas.popup, () => buildEnquete());
+        } else {
+            buildEnquete();
+        }
+    } else {
+        const errEl = document.getElementById('case-error-' + index);
+        if (errEl) errEl.style.display = 'block';
+        input.style.borderBottomColor = '#FF4444';
+        setTimeout(() => { input.style.borderBottomColor = ''; }, 600);
+        input.value = '';
+        input.focus();
+    }
+}
+
+function checkSynthesis(progress) {
+    const allSolved = progress.every(Boolean);
+    const banner    = document.getElementById('synthesis-banner');
+    if (allSolved) {
+        const clue = getTodayMission()?.clue
+            || 'Félicitations, Commissaire ! Tous les dossiers sont résolus.';
+        document.getElementById('synth-clue-text').textContent = clue;
+        banner.classList.add('visible');
+        banner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } else {
+        banner.classList.remove('visible');
+    }
+}
+
+
+// ╔══════════════════════════════════════════════════════════╗
+// ║   POPUP                                                  ║
+// ╚══════════════════════════════════════════════════════════╝
+function showPopup(message, onClose) {
+    document.getElementById('popup-message').textContent = message;
+    document.getElementById('popup-overlay').classList.add('visible');
+    window._popupOnClose = onClose || null;
+}
+
+function closePopup() {
+    document.getElementById('popup-overlay').classList.remove('visible');
+    if (typeof window._popupOnClose === 'function') {
+        window._popupOnClose();
+        window._popupOnClose = null;
+    }
+}
+
+
+// ── Lancement ──
+document.addEventListener('DOMContentLoaded', runBoot);
+</script>
+</body>
+</html>
